@@ -1,78 +1,169 @@
 local Rayfield = loadstring(game:HttpGet('https://sirius.menu/rayfield'))()
 
--- [[ SETTINGS ]] --
-local walkspeedValue = 60
-local speedEnabled = false
-local godModeEnabled = false
-local antiKnockbackEnabled = false
-local instantStealEnabled = false
-local autoStealActive = false
-local instantStandUp = false -- NEW
-local antiFling = false -- NEW
-local selectedMode = "Teleport"
-local tweenSpeed = 150
-
--- Variables for Anti-Fling
-local lastSafePosition = nil
-
--- Target List
-local targetRarities = {
-    ["Eternal"] = true,
-    ["Divine"] = true,
-    ["Secret"] = true
+-- [[ 1. INITIALIZE SETTINGS ]] --
+_G.JenHubConfig = {
+    walkspeedValue = 60,
+    speedEnabled = false,
+    godModeEnabled = false,
+    antiKnockbackEnabled = false,
+    instantStealEnabled = false,
+    autoStealActive = false,
+    instantStandUp = false,
+    antiFling = false,
+    selectedMode = "Teleport"
 }
 
--- [[ SERVICES ]] --
-local Players = game:GetService("Players")
-local RunService = game:GetService("RunService")
-local TweenService = game:GetService("TweenService")
-local LocalPlayer = Players.LocalPlayer
+-- [[ 2. LOAD FILE SYSTEM ]] --
+local HttpService = game:GetService("HttpService")
+local TeleportService = game:GetService("TeleportService")
+local fileName = "JenHub_Config.json"
 
--- [[ CONFIGURATION REGISTER ]] --
-pcall(function()
-    local productScript = game:GetService("Players").LocalPlayer.PlayerGui:FindFirstAncestor("Products").Internal.CreateStealProductConfig
-    require(productScript)(script.Name, "Divine", 3611606880)
-    require(productScript)(script.Name, "Secret", 3611606880)
-end)
-
--- [[ BYPASSES ]] --
-local mt = getrawmetatable(game)
-local oldNewIndex = mt.__newindex
-setreadonly(mt, false)
-mt.__newindex = newcclosure(function(t, k, v)
-    if speedEnabled and not checkcaller() and t:IsA("Humanoid") and k == "WalkSpeed" then
-        return nil 
+if isfile(fileName) then
+    local success, result = pcall(function()
+        return HttpService:JSONDecode(readfile(fileName))
+    end)
+    if success then
+        for k, v in pairs(result) do _G.JenHubConfig[k] = v end
     end
-    return oldNewIndex(t, k, v)
-end)
-setreadonly(mt, true)
+end
 
--- [[ CREATE WINDOW ]] --
+-- [[ 3. UTILITY FUNCTIONS ]] --
+local function SaveSettings()
+    local json = HttpService:JSONEncode(_G.JenHubConfig)
+    writefile(fileName, json)
+    Rayfield:Notify({Title = "Config Saved", Content = "Your settings will auto-load next time!", Duration = 2})
+end
+
+local function ServerHop()
+    local PlaceID = game.PlaceId
+    local Api = "https://games.roblox.com/v1/games/" .. PlaceID .. "/servers/Public?sortOrder=Asc&limit=100"
+    
+    local success, result = pcall(function()
+        return HttpService:JSONDecode(game:HttpGet(Api))
+    end)
+    
+    if success and result.data then
+        for _, server in ipairs(result.data) do
+            if server.playing < server.maxPlayers and server.id ~= game.JobId then
+                TeleportService:TeleportToPlaceInstance(PlaceID, server.id, game:GetService("Players").LocalPlayer)
+                return
+            end
+        end
+    end
+    Rayfield:Notify({Title = "Error", Content = "Could not find a suitable server.", Duration = 3})
+end
+
+-- [[ 4. UI SETUP ]] --
 local Window = Rayfield:CreateWindow({
     Name = "JEN HUB v7.0",
     LoadingTitle = "JEN HUB",
     LoadingSubtitle = "made by Jen",
     Theme = "Amethyst",
-    ConfigurationSaving = { Enabled = true, FolderName = "JenHubConfig", FileName = "Settings" }
+    ConfigurationSaving = { Enabled = false }
 })
 
 local MainTab = Window:CreateTab("Main", 4483362458)
+local SettingsTab = Window:CreateTab("Settings", 4483362458)
 
--- [[ AUTOMATION SECTION ]] --
-local AutoSection = MainTab:CreateSection("Auto Steal Settings")
-
+-- [[ MAIN TAB ]] --
+MainTab:CreateSection("Auto Steal")
 MainTab:CreateToggle({
-    Name = "Auto Steal (Secret/Eternal/Divine)",
-    CurrentValue = false,
-    Flag = "AutoSteal",
-    Callback = function(Value) autoStealActive = Value end,
+    Name = "Instant Steal (No Wait)",
+    CurrentValue = _G.JenHubConfig.instantStealEnabled,
+    Callback = function(Value) _G.JenHubConfig.instantStealEnabled = Value end,
 })
 
 MainTab:CreateToggle({
-    Name = "Instant Steal (No Wait)",
-    CurrentValue = false,
-    Flag = "InstantSteal",
-    Callback = function(Value) instantStealEnabled = Value end,
+    Name = "Auto Steal (Secret/Eternal/Divine)",
+    CurrentValue = _G.JenHubConfig.autoStealActive,
+    Callback = function(Value) _G.JenHubConfig.autoStealActive = Value end,
+})
+
+MainTab:CreateSection("Movement")
+MainTab:CreateToggle({
+    Name = "Speed Bypass",
+    CurrentValue = _G.JenHubConfig.speedEnabled,
+    Callback = function(Value) _G.JenHubConfig.speedEnabled = Value end,
+})
+
+MainTab:CreateSlider({
+    Name = "WalkSpeed Amount",
+    Range = {16, 300},
+    Increment = 1,
+    CurrentValue = _G.JenHubConfig.walkspeedValue,
+    Callback = function(Value) _G.JenHubConfig.walkspeedValue = Value end,
+})
+
+-- [[ SETTINGS TAB ]] --
+SettingsTab:CreateSection("Server Management")
+
+SettingsTab:CreateButton({
+    Name = "Server Hop (Lowest Players)",
+    Callback = function()
+        ServerHop()
+    end,
+})
+
+SettingsTab:CreateSection("Configuration Management")
+
+SettingsTab:CreateButton({
+    Name = "SAVE CONFIG",
+    Callback = function()
+        SaveSettings()
+    end,
+})
+
+SettingsTab:CreateParagraph({Title = "Auto-Load Info", Content = "The script loads your last saved config automatically when started."})
+
+-- [[ 5. CORE LOGIC LOOPS ]] --
+
+-- Instant Steal (Aggressive)
+task.spawn(function()
+    while true do
+        task.wait(0.2)
+        if _G.JenHubConfig.instantStealEnabled then
+            for _, v in ipairs(workspace:GetDescendants()) do
+                if v:IsA("ProximityPrompt") and v.HoldDuration ~= 0 then
+                    v.HoldDuration = 0
+                end
+            end
+        end
+    end
+end)
+
+-- Auto Steal
+task.spawn(function()
+    while true do
+        task.wait(0.1)
+        if _G.JenHubConfig.autoStealActive then
+            pcall(function()
+                for _, egg in pairs(workspace:GetDescendants()) do
+                    if not _G.JenHubConfig.autoStealActive then break end
+                    if egg.Name == "Divine" or egg.Name == "Secret" or egg.Name == "Eternal" then
+                        local char = game.Players.LocalPlayer.Character
+                        if char and char:FindFirstChild("HumanoidRootPart") then
+                            char.HumanoidRootPart.CFrame = egg.CFrame + Vector3.new(0, 3, 0)
+                        end
+                        local prompt = egg:FindFirstChildOfClass("ProximityPrompt") or egg.Parent:FindFirstChildOfClass("ProximityPrompt")
+                        if prompt then fireproximityprompt(prompt) end
+                    end
+                end
+            end)
+        end
+    end
+end)
+
+-- Speed
+game:GetService("RunService").Stepped:Connect(function()
+    pcall(function()
+        local hum = game.Players.LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
+        if hum and _G.JenHubConfig.speedEnabled then 
+            hum.WalkSpeed = _G.JenHubConfig.walkspeedValue 
+        end
+    end)
+end)
+
+Rayfield:Notify({Title = "Jen Hub Ready", Content = "Config & Server settings loaded.", Duration = 3})    Callback = function(Value) instantStealEnabled = Value end,
 })
 
 MainTab:CreateDropdown({
